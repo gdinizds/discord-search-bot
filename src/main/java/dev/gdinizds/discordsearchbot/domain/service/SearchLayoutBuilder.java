@@ -15,9 +15,23 @@ public class SearchLayoutBuilder {
     private static final int MAX_TITLE_LENGTH = 250;
     private static final int MAX_DESC_LENGTH = 2000;
 
+    private static final int ACTION_ROW = 1;
+    private static final int BUTTON = 2;
+    private static final int SECTION = 9;
+    private static final int TEXT_DISPLAY = 10;
+    private static final int THUMBNAIL = 11;
+    private static final int MEDIA_GALLERY = 12;
+    private static final int SEPARATOR = 14;
+    private static final int CONTAINER = 17;
+
+    private static final int STYLE_PRIMARY = 1;
+    private static final int STYLE_SECONDARY = 2;
+    private static final int STYLE_LINK = 5;
+    private static final int SPACING_SMALL = 1;
+
+    private static final int COLOR_ERROR = 0xED4245;
+
     public record RenderedMessage(
-            String content,
-            List<Map<String, Object>> embeds,
             List<Map<String, Object>> components,
             List<OutboundResponse.Attachment> attachments
     ) {
@@ -29,72 +43,94 @@ public class SearchLayoutBuilder {
             return renderEmpty(session.query(), session.searchType());
         }
 
-        Map<String, Object> embed = new HashMap<>();
-        embed.put("title", formatTitle(item.title()));
-        embed.put("url", item.url());
-        embed.put("color", colorForType(session.searchType()));
-        embed.put("description", formatDescription(item));
-
+        List<Map<String, Object>> children = new ArrayList<>();
         List<OutboundResponse.Attachment> attachments = new ArrayList<>();
+
+        String heading = "### " + formatTitleLink(item);
+        String description = formatDescription(item);
+
         if (session.searchType() == SearchType.IMAGE) {
+            children.add(text(heading));
+            if (!description.isBlank()) children.add(text(description));
             String targetUrl = (item.mediaUrl() != null && !item.mediaUrl().isBlank())
                     ? item.mediaUrl()
                     : item.imageUrl();
             if (targetUrl != null && !targetUrl.isBlank()) {
+                String mediaUrl = targetUrl;
                 if (isInternalAttachment(targetUrl)) {
                     String filename = extractFilename(targetUrl);
                     attachments.add(new OutboundResponse.Attachment(targetUrl, filename, item.title()));
-                    embed.put("image", Map.of("url", "attachment://" + filename));
-                } else {
-                    embed.put("image", Map.of("url", targetUrl));
+                    mediaUrl = "attachment://" + filename;
                 }
+                children.add(mediaGallery(mediaUrl, formatTitle(item.title())));
             }
-        } else if (item.imageUrl() != null && !item.imageUrl().isBlank()) {
-            embed.put("thumbnail", Map.of("url", item.imageUrl()));
-        }
-
-        List<Map<String, Object>> fields = new ArrayList<>();
-        fields.add(Map.of(
-                "name", "📑 Categoria",
-                "value", categoryLabel(session.searchType()),
-                "inline", true
-        ));
-        if (item.engine() != null && !item.engine().isBlank()) {
-            fields.add(Map.of(
-                "name", "🔍 Motor",
-                "value", item.engine().toUpperCase(),
-                "inline", true
+        } else if (item.imageUrl() != null && item.imageUrl().startsWith("http")) {
+            List<Map<String, Object>> sectionTexts = new ArrayList<>();
+            sectionTexts.add(text(heading));
+            if (!description.isBlank()) sectionTexts.add(text(description));
+            children.add(Map.of(
+                    "type", SECTION,
+                    "components", sectionTexts,
+                    "accessory", Map.of("type", THUMBNAIL, "media", Map.of("url", item.imageUrl()))
             ));
+        } else {
+            children.add(text(heading));
+            if (!description.isBlank()) children.add(text(description));
         }
-        fields.add(Map.of(
-                "name", "📊 Posição",
-                "value", (session.currentIndex() + 1) + " de " + session.totalResults(),
-                "inline", true
-        ));
-        embed.put("fields", fields);
 
-        String footerText = "SearXNG • " + (requesterUsername != null ? "Solicitado por @" + requesterUsername : "Termo: " + session.query());
-        embed.put("footer", Map.of("text", footerText));
+        children.add(separator(true));
 
-        List<Map<String, Object>> components = buildComponents(session, item);
+        StringBuilder meta = new StringBuilder();
+        meta.append("📑 **Categoria:** ").append(categoryLabel(session.searchType()));
+        if (item.engine() != null && !item.engine().isBlank()) {
+            meta.append(" · 🔍 **Motor:** ").append(item.engine().toUpperCase());
+        }
+        meta.append(" · 📊 **Posição:** ").append(session.currentIndex() + 1).append(" de ").append(session.totalResults());
+        children.add(text(meta.toString()));
 
-        return new RenderedMessage(null, List.of(embed), components, attachments);
+        String footerText = "-# SearXNG • " + (requesterUsername != null
+                ? "Solicitado por @" + requesterUsername
+                : "Termo: " + session.query());
+        children.add(text(footerText));
+
+        children.add(buildNavigationRow(session, item));
+
+        return new RenderedMessage(List.of(container(colorForType(session.searchType()), children)), attachments);
     }
 
     public RenderedMessage renderEmpty(String query, SearchType type) {
-        Map<String, Object> embed = new HashMap<>();
-        embed.put("title", "🔍 Nenhum resultado encontrado");
-        embed.put("description", "Não foram encontrados resultados para o termo **" + query + "** na categoria **" + categoryLabel(type) + "**.");
-        embed.put("color", 0xED4245);
-        return new RenderedMessage(null, List.of(embed), List.of(), List.of());
+        return card(COLOR_ERROR, "🔍 Nenhum resultado encontrado",
+                "Não foram encontrados resultados para o termo **" + query + "** na categoria **" + categoryLabel(type) + "**.");
     }
 
     public RenderedMessage renderError(String errorMessage) {
-        Map<String, Object> embed = new HashMap<>();
-        embed.put("title", "⚠️ Falha ao executar pesquisa");
-        embed.put("description", errorMessage != null && !errorMessage.isBlank() ? errorMessage : "Ocorreu um erro ao consultar o motor de busca.");
-        embed.put("color", 0xED4245);
-        return new RenderedMessage(null, List.of(embed), List.of(), List.of());
+        return card(COLOR_ERROR, "⚠️ Falha ao executar pesquisa",
+                errorMessage != null && !errorMessage.isBlank() ? errorMessage : "Ocorreu um erro ao consultar o motor de busca.");
+    }
+
+    private static RenderedMessage card(int color, String title, String body) {
+        return new RenderedMessage(List.of(container(color, List.of(text("### " + title), text(body)))), List.of());
+    }
+
+    private static Map<String, Object> container(int accentColor, List<Map<String, Object>> children) {
+        return Map.of("type", CONTAINER, "accent_color", accentColor, "components", List.copyOf(children));
+    }
+
+    private static Map<String, Object> text(String content) {
+        return Map.of("type", TEXT_DISPLAY, "content", content);
+    }
+
+    private static Map<String, Object> separator(boolean divider) {
+        return Map.of("type", SEPARATOR, "divider", divider, "spacing", SPACING_SMALL);
+    }
+
+    private static Map<String, Object> mediaGallery(String url, String description) {
+        Map<String, Object> item = new HashMap<>();
+        item.put("media", Map.of("url", url));
+        if (description != null && !description.isBlank()) {
+            item.put("description", description.length() > 1024 ? description.substring(0, 1023) + "…" : description);
+        }
+        return Map.of("type", MEDIA_GALLERY, "items", List.of(item));
     }
 
     static boolean isInternalAttachment(String url) {
@@ -119,46 +155,40 @@ public class SearchLayoutBuilder {
         return "search-image.jpg";
     }
 
-    private List<Map<String, Object>> buildComponents(SearchSession session, HitItem currentItem) {
+    private Map<String, Object> buildNavigationRow(SearchSession session, HitItem currentItem) {
         List<Map<String, Object>> buttons = new ArrayList<>();
-
-        buttons.add(Map.of(
-                "type", 2,
-                "style", "SECONDARY",
-                "custom_id", "search:prev:" + session.id(),
-                "label", "◀ Anterior",
-                "disabled", !session.hasPrevious()
-        ));
-
-        buttons.add(Map.of(
-                "type", 2,
-                "style", "SECONDARY",
-                "custom_id", "search:rand:" + session.id(),
-                "label", "🎲 Aleatório",
-                "disabled", session.totalResults() <= 1
-        ));
-
-        buttons.add(Map.of(
-                "type", 2,
-                "style", "PRIMARY",
-                "custom_id", "search:next:" + session.id(),
-                "label", "Próximo ▶",
-                "disabled", !session.hasNext()
-        ));
+        buttons.add(button(STYLE_SECONDARY, "search:prev:" + session.id(), "◀ Anterior", !session.hasPrevious()));
+        buttons.add(button(STYLE_SECONDARY, "search:rand:" + session.id(), "🎲 Aleatório", session.totalResults() <= 1));
+        buttons.add(button(STYLE_PRIMARY, "search:next:" + session.id(), "Próximo ▶", !session.hasNext()));
 
         if (currentItem.url() != null && currentItem.url().startsWith("http")) {
             buttons.add(Map.of(
-                    "type", 2,
-                    "style", "LINK",
+                    "type", BUTTON,
+                    "style", STYLE_LINK,
                     "url", currentItem.url(),
                     "label", "🌐 Acessar"
             ));
         }
 
-        return List.of(Map.of(
-                "type", 1,
-                "components", buttons
-        ));
+        return Map.of("type", ACTION_ROW, "components", buttons);
+    }
+
+    private static Map<String, Object> button(int style, String customId, String label, boolean disabled) {
+        return Map.of(
+                "type", BUTTON,
+                "style", style,
+                "custom_id", customId,
+                "label", label,
+                "disabled", disabled
+        );
+    }
+
+    private String formatTitleLink(HitItem item) {
+        String title = formatTitle(item.title()).replace("[", "\\[").replace("]", "\\]");
+        if (item.url() != null && item.url().startsWith("http")) {
+            return "[" + title + "](" + item.url().replace(")", "%29").replace(" ", "%20") + ")";
+        }
+        return title;
     }
 
     private String formatTitle(String raw) {
@@ -176,10 +206,11 @@ public class SearchLayoutBuilder {
             if (snippet.length() > MAX_DESC_LENGTH - 100) {
                 snippet = snippet.substring(0, MAX_DESC_LENGTH - 100) + "…";
             }
-            sb.append(snippet).append("\n\n");
+            sb.append(snippet);
         }
         if (item.url() != null && !item.url().isBlank()) {
-            sb.append("🔗 **Link:** ").append(item.url());
+            if (!sb.isEmpty()) sb.append("\n");
+            sb.append("-# 🔗 ").append(item.url());
         }
         return sb.toString();
     }

@@ -3,6 +3,7 @@ package dev.gdinizds.discordsearchbot.domain.service;
 import dev.gdinizds.discordsearchbot.domain.model.HitItem;
 import dev.gdinizds.discordsearchbot.domain.model.SearchSession;
 import dev.gdinizds.discordsearchbot.domain.model.SearchType;
+import dev.gdinizds.discordsearchbot.support.ComponentTree;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -28,17 +29,20 @@ class SearchLayoutBuilderTest {
 
         var rendered = layoutBuilder.render(session, "guilherme");
 
-        assertThat(rendered.embeds()).hasSize(1);
-        Map<String, Object> embed = rendered.embeds().get(0);
-        assertThat(embed.get("title")).isEqualTo("Spring Boot Docs");
-        assertThat(embed.get("url")).isEqualTo("https://spring.io");
-        assertThat(embed.get("description").toString()).contains("Official docs for Spring");
-        assertThat(embed.get("description").toString()).contains("https://spring.io");
-
         assertThat(rendered.components()).hasSize(1);
-        var row = rendered.components().get(0);
-        List<?> buttons = (List<?>) row.get("components");
+        Map<String, Object> container = rendered.components().get(0);
+        assertThat(container.get("type")).isEqualTo(17);
+        assertThat(container.get("accent_color")).isEqualTo(0x5865F2);
+
+        String text = ComponentTree.text(rendered.components());
+        assertThat(text).contains("### [Spring Boot Docs](https://spring.io)");
+        assertThat(text).contains("Official docs for Spring");
+        assertThat(text).contains("📑 **Categoria:** Web · 🔍 **Motor:** GOOGLE · 📊 **Posição:** 1 de 2");
+        assertThat(text).contains("-# SearXNG • Solicitado por @guilherme");
+
+        List<Map<?, ?>> buttons = ComponentTree.buttons(rendered.components());
         assertThat(buttons).hasSize(4);
+        assertThat(buttons).allSatisfy(b -> assertThat(b.get("style")).isInstanceOf(Integer.class));
 
         Map<?, ?> prevBtn = (Map<?, ?>) buttons.get(0);
         assertThat(prevBtn.get("custom_id")).isEqualTo("search:prev:sess-123");
@@ -57,6 +61,26 @@ class SearchLayoutBuilderTest {
 
         Map<?, ?> linkBtn = (Map<?, ?>) buttons.get(3);
         assertThat(linkBtn.get("url")).isEqualTo("https://spring.io");
+        assertThat(linkBtn.get("style")).isEqualTo(5);
+    }
+
+    @Test
+    void rendersThumbnailAsSectionAccessory() {
+        List<HitItem> items = List.of(
+                new HitItem("News [ao vivo]", "https://news.example.com/a", "Resumo", "https://news.example.com/a.jpg", null, "bing", null, SearchType.NEWS)
+        );
+        SearchSession session = SearchSession.create(
+                "sess-news", "corr-news", "u1", "g1", "ch1", "m1", "tok1", "news", SearchType.NEWS, items, Instant.now(), 3600
+        );
+
+        var rendered = layoutBuilder.render(session, null);
+
+        assertThat(ComponentTree.ofType(rendered.components(), 9)).hasSize(1);
+        assertThat(ComponentTree.ofType(rendered.components(), 11))
+                .singleElement()
+                .satisfies(t -> assertThat(t.get("media")).isEqualTo(Map.of("url", "https://news.example.com/a.jpg")));
+        assertThat(ComponentTree.text(rendered.components())).contains("### [News \\[ao vivo\\]](https://news.example.com/a)");
+        assertThat(ComponentTree.text(rendered.components())).contains("-# SearXNG • Termo: news");
     }
 
     @Test
@@ -70,8 +94,7 @@ class SearchLayoutBuilderTest {
         );
 
         var rendered = layoutBuilder.render(session, "guilherme");
-        Map<String, Object> embed = rendered.embeds().get(0);
-        assertThat(embed.get("image")).isEqualTo(Map.of("url", "attachment://cat.jpg"));
+        assertThat(galleryUrl(rendered)).isEqualTo("attachment://cat.jpg");
         assertThat(rendered.attachments()).hasSize(1);
         assertThat(rendered.attachments().get(0).url()).isEqualTo("http://garage.garage.svc.cluster.local:3900/bucket/cat.jpg");
         assertThat(rendered.attachments().get(0).name()).isEqualTo("cat.jpg");
@@ -88,17 +111,23 @@ class SearchLayoutBuilderTest {
         );
 
         var rendered = layoutBuilder.render(session, "guilherme");
-        Map<String, Object> embed = rendered.embeds().get(0);
-        assertThat(embed.get("image")).isEqualTo(Map.of("url", "https://cdn.example.com/dog.jpg"));
+        assertThat(galleryUrl(rendered)).isEqualTo("https://cdn.example.com/dog.jpg");
         assertThat(rendered.attachments()).isEmpty();
     }
 
     @Test
     void rendersEmptyAndErrorMessages() {
         var empty = layoutBuilder.renderEmpty("nothing", SearchType.WEB);
-        assertThat(empty.embeds().get(0).get("title")).isEqualTo("🔍 Nenhum resultado encontrado");
+        assertThat(empty.components()).hasSize(1);
+        assertThat(ComponentTree.text(empty.components())).contains("### 🔍 Nenhum resultado encontrado");
 
         var error = layoutBuilder.renderError("Timeout connecting to search engine");
-        assertThat(error.embeds().get(0).get("title")).isEqualTo("⚠️ Falha ao executar pesquisa");
+        assertThat(ComponentTree.text(error.components())).contains("### ⚠️ Falha ao executar pesquisa");
+    }
+
+    private static Object galleryUrl(SearchLayoutBuilder.RenderedMessage rendered) {
+        Map<?, ?> gallery = ComponentTree.ofType(rendered.components(), 12).getFirst();
+        Map<?, ?> item = (Map<?, ?>) ((List<?>) gallery.get("items")).getFirst();
+        return ((Map<?, ?>) item.get("media")).get("url");
     }
 }

@@ -216,8 +216,6 @@ public class SearchApplicationService implements ExecuteSearchUseCase, NavigateS
                     command.channelId(),
                     command.messageId(),
                     command.correlationId(),
-                    rendered.content(),
-                    rendered.embeds(),
                     rendered.components(),
                     rendered.attachments()
             );
@@ -316,8 +314,6 @@ public class SearchApplicationService implements ExecuteSearchUseCase, NavigateS
             return OutboundResponse.hookReply(
                     command.interactionToken(),
                     command.correlationId(),
-                    rendered.content(),
-                    rendered.embeds(),
                     rendered.components(),
                     rendered.attachments(),
                     true
@@ -327,8 +323,6 @@ public class SearchApplicationService implements ExecuteSearchUseCase, NavigateS
                 command.channelId(),
                 command.messageId(),
                 command.correlationId(),
-                rendered.content(),
-                rendered.embeds(),
                 rendered.components(),
                 rendered.attachments()
         );
