@@ -11,6 +11,7 @@ import dev.gdinizds.discordsearchbot.domain.model.HitItem;
 import dev.gdinizds.discordsearchbot.domain.model.ImageHit;
 import dev.gdinizds.discordsearchbot.domain.model.NavigationCommand;
 import dev.gdinizds.discordsearchbot.domain.model.OutboundResponse;
+import dev.gdinizds.discordsearchbot.support.ComponentTree;
 import dev.gdinizds.discordsearchbot.domain.model.SearchCommand;
 import dev.gdinizds.discordsearchbot.domain.model.SearchHit;
 import dev.gdinizds.discordsearchbot.domain.model.SearchSession;
@@ -103,7 +104,6 @@ class SearchApplicationServiceTest {
         var responseCaptor = ArgumentCaptor.forClass(OutboundResponse.class);
         verify(replyPublisher).publish(responseCaptor.capture());
         OutboundResponse response = responseCaptor.getValue();
-        assertThat(response.embeds()).isNotEmpty();
         assertThat(response.components()).isNotEmpty();
 
         var auditCaptor = ArgumentCaptor.forClass(AuditLogEntry.class);
@@ -144,7 +144,8 @@ class SearchApplicationServiceTest {
         assertThat(response.attachments()).hasSize(1);
         assertThat(response.attachments().get(0).url()).isEqualTo("https://garage.s3.local/capivara-1.jpg");
         assertThat(response.attachments().get(0).name()).isEqualTo("capivara-1.jpg");
-        assertThat(response.embeds().get(0).get("image")).isEqualTo(Map.of("url", "attachment://capivara-1.jpg"));
+        assertThat(ComponentTree.ofType(response.components(), 12)).singleElement()
+                .satisfies(g -> assertThat(g.get("items").toString()).contains("attachment://capivara-1.jpg"));
     }
 
     @Test
@@ -204,7 +205,7 @@ class SearchApplicationServiceTest {
 
         var responseCaptor = ArgumentCaptor.forClass(OutboundResponse.class);
         verify(replyPublisher).publish(responseCaptor.capture());
-        assertThat(responseCaptor.getValue().content()).contains("expirou");
+        assertThat(ComponentTree.text(responseCaptor.getValue().components())).contains("expirou");
 
         var auditCaptor = ArgumentCaptor.forClass(AuditLogEntry.class);
         verify(auditLog).record(auditCaptor.capture());
@@ -230,7 +231,7 @@ class SearchApplicationServiceTest {
         verify(replyPublisher).publish(responseCaptor.capture());
         OutboundResponse response = responseCaptor.getValue();
         assertThat(response.responseType()).isEqualTo("EPHEMERAL_REPLY");
-        assertThat(response.content()).contains("Apenas quem executou o comando pode interagir");
+        assertThat(ComponentTree.text(response.components())).contains("Apenas quem executou o comando pode interagir");
 
         var auditCaptor = ArgumentCaptor.forClass(AuditLogEntry.class);
         verify(auditLog).record(auditCaptor.capture());

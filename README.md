@@ -17,7 +17,7 @@ O bot integra o motor de metabusca privado **SearXNG**, permitindo aos usuários
 
 ## 🏛️ Blueprint da Arquitetura
 
-O bot opera de forma desacoplada do Discord: o **discord-gateway-api** consome os eventos da API do Discord e os publica em tópicos Kafka. O `discord-search-bot` consome os comandos `/pesquisar`, `.pesquisar` e as interações de botões, processa as buscas no SearXNG e publica as respostas prontas com embeds e botões de volta ao Gateway.
+O bot opera de forma desacoplada do Discord: o **discord-gateway-api** consome os eventos da API do Discord e os publica em tópicos Kafka. O `discord-search-bot` consome os comandos `/pesquisar`, `.pesquisar` e as interações de botões, processa as buscas no SearXNG e publica as respostas prontas em Components V2 (container, textos, mídia e botões) de volta ao Gateway.
 
 ```mermaid
 graph TD
@@ -128,9 +128,9 @@ sequenceDiagram
     Garage-->>Bot: Retorna URL no bucket S3
     Bot->>DB: Salva SearchSession com resultados em cache (TTL 1h)
     Bot->>DB: Registra log de auditoria com payloads e tempo
-    Bot->>Kafka: Publica GatewayResponse (Embed + Botões de Navegação)
+    Bot->>Kafka: Publica GatewayResponse (Components V2: Container + Botões de Navegação)
     Kafka->>Gateway: Despacha resposta para a API do Discord
-    Gateway-->>Usuario: Exibe Embed com Imagem e Botões [⬅️ Anterior] [🎲 Aleatório] [Próximo ➡️] [🌐 Acessar]
+    Gateway-->>Usuario: Exibe o card com Imagem e Botões [⬅️ Anterior] [🎲 Aleatório] [Próximo ➡️] [🌐 Acessar]
 
     Usuario->>Gateway: Clica no botão [Próximo ➡️]
     Gateway->>Kafka: Publica discord.events.interaction.button
@@ -162,10 +162,10 @@ src/
 │   │   │   │   ├── SearchCommand.java        # Comando de entrada de pesquisa
 │   │   │   │   ├── NavigationCommand.java    # Comando de paginação por botões
 │   │   │   │   ├── AuditLogEntry.java        # Registro imutável de auditoria
-│   │   │   │   └── OutboundResponse.java     # Resposta para o Discord com Embeds e Botões
+│   │   │   │   └── OutboundResponse.java     # Resposta para o Discord em Components V2
 │   │   │   └── service/
 │   │   │       ├── CommandTextParser.java    # Parser flexível de comandos .pesquisar
-│   │   │       └── SearchLayoutBuilder.java  # Renderizador de Embeds e ActionRows
+│   │   │       └── SearchLayoutBuilder.java  # Renderizador da árvore de Components V2
 │   │   ├── application/
 │   │   │   ├── port/
 │   │   │   │   ├── in/
@@ -255,20 +255,18 @@ Processa mensagens de texto comuns com suporte a argumentos posicionais ou flags
 
 ## 🖼️ Disposição e Layout Interativo no Discord
 
-A resposta do bot é estruturada para oferecer máxima usabilidade visual e funcional:
+A resposta do bot usa **Components V2** do Discord (`componentsV2: true` no `GatewayResponse`), sem `content` nem `embeds`:
 
-- **Embed Principal:**
-  - **Título:** Título do resultado com link markdown clicável.
-  - **Descrição:** Resumo textual higienizado com link direto e destaque dos termos.
+- **Container principal** (`accent_color` por categoria):
+  - **Título:** `TextDisplay` com o título do resultado como link markdown clicável.
+  - **Descrição:** resumo textual higienizado e o link de origem em texto pequeno.
   - **Mídia:**
-    - No modo `imagem`: incorporação visual da imagem armazenada no S3 Garage.
-    - Nos modos `web`, `arquivo` e `noticia`: exibição de thumbnail contextual se disponível.
-  - **Campos Informativos:**
-    - `📑 Categoria`: Web, Imagem, Arquivo ou Notícia.
-    - `🔍 Motor`: Identificador do provedor (ex: Google, Bing, DuckDuckGo, Qwant).
-    - `📊 Posição`: Indicador da página atual (ex: `1 de 10`).
-  - **Rodapé:** Identificação da pesquisa e usuário solicitante (`SearXNG • Solicitado por @usuario`).
-- **Botões Interativos (ActionRow):**
+    - No modo `imagem`: `MediaGallery` com a imagem armazenada no S3 Garage (via `attachment://`) ou a URL externa.
+    - Nos modos `web`, `arquivo` e `noticia`: título e descrição dentro de uma `Section` com `Thumbnail` quando há imagem.
+  - **Metadados** (após um `Separator`): `📑 Categoria`, `🔍 Motor` e `📊 Posição` (ex: `1 de 10`).
+  - **Rodapé:** texto pequeno com a identificação da pesquisa e do solicitante (`SearXNG • Solicitado por @usuario`).
+- **Mensagens auxiliares** (sem resultados, erro, sessão expirada, interação de outro usuário) usam o mesmo padrão de container ou um `TextDisplay` simples.
+- **Botões Interativos (ActionRow dentro do container):**
   - `⬅️ Anterior`: retrocede para o resultado anterior (desabilitado na 1ª posição).
   - `🎲 Aleatório`: sorteia um resultado aleatório da lista para descoberta dinâmica.
   - `Próximo ➡️`: avança para o próximo resultado (desabilitado na última posição).
